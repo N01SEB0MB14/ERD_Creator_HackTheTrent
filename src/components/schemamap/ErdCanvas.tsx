@@ -5,6 +5,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { toast } from "sonner";
+import { toastRemoved } from "@/lib/history";
 import { cn } from "@/lib/utils";
 import { buildEdges, layoutNodes, positionsOf, syncNodes, type TableNodeType } from "@/lib/graph";
 import { isDuplicateRelationship, useSchemaStore, type NewRelationship } from "@/store/schemaStore";
@@ -100,7 +101,7 @@ function Canvas() {
       if (!id || !isCanvasKeyTarget(e.target)) return;
       e.preventDefault();
       removeRelationship(id);
-      toast("Relationship removed");
+      toastRemoved();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

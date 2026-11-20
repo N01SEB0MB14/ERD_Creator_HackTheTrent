@@ -1,5 +1,5 @@
 import { Trash2 } from "lucide-react";
-import { toast } from "sonner";
+import { toastRemoved } from "@/lib/history";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -72,7 +72,7 @@ export function RelationshipEditor({ rel }: { rel: Relationship }) {
         variant="destructive"
         size="sm"
         className="w-full"
-        onClick={() => { removeRelationship(rel.id); toast("Relationship removed"); }}
+        onClick={() => { removeRelationship(rel.id); toastRemoved(); }}
       >
         <Trash2 /> Delete relationship
       </Button>
