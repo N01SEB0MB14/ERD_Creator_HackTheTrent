@@ -36,13 +36,31 @@ const tableIn = z.object({
   uniqueConstraints: z.array(z.object({ columns: z.array(z.string()) }).passthrough()).optional(),
 }).passthrough();
 const END_KINDS = ["exactly-one", "zero-or-one", "one-or-many", "zero-or-many"] as const;
+
+type Card = NonNullable<Relationship["cardinality"]>;
+// Keys are normalised spellings: lowercased, trimmed, runs of spaces/underscores/hyphens -> "-".
+const CARD_SPELLINGS: Record<string, Card> = {
+  "one-to-one": "one-to-one", "1:1": "one-to-one", "1-1": "one-to-one",
+  "one-to-many": "one-to-many", "1:n": "one-to-many", "1:many": "one-to-many", "1-n": "one-to-many",
+  "many-to-one": "one-to-many", "n:1": "one-to-many", "many:1": "one-to-many", "n-1": "one-to-many",
+  "many-to-many": "many-to-many", "n:n": "many-to-many", "m:n": "many-to-many", "many:many": "many-to-many",
+};
+const REVERSED_SPELLINGS = new Set(["many-to-one", "n:1", "many:1", "n-1"]);
+const normKey = (v: string) => v.trim().toLowerCase().replace(/[\s_-]+/g, "-");
+/** Canonical cardinality for a known spelling, or undefined. */
+export function normaliseCardinality(v: unknown): Card | undefined {
+  return typeof v === "string" ? CARD_SPELLINGS[normKey(v)] : undefined;
+}
 const relIn = z.object({
   id: z.string().optional(),
   fromTable: z.string(),
   fromColumn: z.string(),
   toTable: z.string(),
   toColumn: z.string(),
-  cardinality: z.enum(["one-to-one", "one-to-many", "many-to-many"]).optional(),
+  cardinality: z.preprocess(
+    (v) => normaliseCardinality(v) ?? v,
+    z.enum(["one-to-one", "one-to-many", "many-to-many"]).optional(),
+  ),
   status: z.enum(["detected", "user-added"]).optional(),
   parentEnd: z.enum(END_KINDS).optional(),
   childEnd: z.enum(END_KINDS).optional(),
@@ -98,7 +116,19 @@ export function parseSchemaJson(text: string): ParseResult {
     return fail("(input)", `Not valid JSON: ${e instanceof Error ? e.message : String(e)}`);
   }
 
-  const parsed = schemaIn.safeParse(unwrap(raw));
+  const input = unwrap(raw);
+  // Count non-canonical cardinality spellings before validation rewrites them.
+  const spellings = new Map<string, number>();
+  const rawRels = (input as { relationships?: unknown } | null)?.relationships;
+  if (Array.isArray(rawRels)) {
+    for (const r of rawRels) {
+      const v = (r as { cardinality?: unknown } | null)?.cardinality;
+      if (typeof v === "string" && normaliseCardinality(v) && normaliseCardinality(v) !== v)
+        spellings.set(v, (spellings.get(v) ?? 0) + 1);
+    }
+  }
+
+  const parsed = schemaIn.safeParse(input);
   if (!parsed.success) {
     return { ok: false, errors: parsed.error.issues.map((i) => ({ path: formatPath(i.path), message: i.message })) };
   }
@@ -235,6 +265,15 @@ export function parseSchemaJson(text: string): ParseResult {
       const noun = count === 1 ? kind.replace(/s$/, "") : kind;
       warnings.push(`Ignored unrecognised field "${key}" (on ${count} ${noun})`);
     }
+  }
+  for (const [v, count] of spellings) {
+    const note = REVERSED_SPELLINGS.has(normKey(v)) ? " (fromTable is the many side)" : "";
+    warnings.push(`Read cardinality "${v}" as ${normaliseCardinality(v)}${note} on ${count} relationship${count === 1 ? "" : "s"}`);
+  }
+  const isPk = (tbl: string, col: string) => byName.get(tbl)?.columns.some((c) => c.name === col && c.primaryKey === true) ?? false;
+  for (const r of relationships.slice(0, rIn.length)) {
+    if (isPk(r.fromTable, r.fromColumn) && !isPk(r.toTable, r.toColumn))
+      warnings.push(`Relationship ${r.id}: fromTable should be the table holding the foreign key. ${r.fromTable}.${r.fromColumn} -> ${r.toTable}.${r.toColumn} looks reversed.`);
   }
   if (tables.length >= 2 && relationships.length === 0)
     warnings.push('No relationships found. Add a "relationships" array, or "foreignKeys" on each table.');
