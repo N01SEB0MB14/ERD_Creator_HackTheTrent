@@ -44,8 +44,20 @@ const LABELS: Record<NonNullable<Relationship["cardinality"]>, string> = {
 };
 /** "1" or "N": the maximum of an end. */
 export const endMax = (k: EndKind) => (k === "exactly-one" || k === "zero-or-one" ? "1" : "N");
+/** Words for each end option, shared by the edit panel and the details list. */
+export const END_LABELS: Record<EndKind, string> = {
+  "exactly-one": "Exactly one",
+  "zero-or-one": "Zero or one",
+  "one-or-many": "One or many",
+  "zero-or-many": "Zero or many",
+};
 /** Edge label derived from the two ends: parentMax:childMax. */
 export const endsLabel = (parentEnd: EndKind, childEnd: EndKind) => `${endMax(parentEnd)}:${endMax(childEnd)}`;
+/** "Exactly one at customers, Zero or many at orders" for a relationship's derived ends. */
+export const endsDescription = (rel: Relationship, schema: SchemaState) => {
+  const { parentEnd, childEnd } = relationshipEnds(rel, schema);
+  return `${END_LABELS[parentEnd]} at ${rel.toTable}, ${END_LABELS[childEnd]} at ${rel.fromTable}`;
+};
 /** True when the end requires at least one. */
 export const endMinIsOne = (k: EndKind) => k === "exactly-one" || k === "one-or-many";
 

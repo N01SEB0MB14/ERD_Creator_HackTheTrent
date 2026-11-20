@@ -3,17 +3,15 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { relationshipEnds, type EndKind } from "@/lib/graph";
+import { END_LABELS, relationshipEnds, type EndKind } from "@/lib/graph";
 import { useSchemaStore } from "@/store/schemaStore";
 import type { Relationship } from "@/types/schema";
 import { StatusBadge } from "./StatusBadge";
 
-const OPTIONS: { value: EndKind; label: string }[] = [
-  { value: "exactly-one", label: "Exactly one" },
-  { value: "zero-or-one", label: "Zero or one" },
-  { value: "one-or-many", label: "One or many" },
-  { value: "zero-or-many", label: "Zero or many" },
-];
+const OPTIONS: { value: EndKind; label: string }[] = (Object.keys(END_LABELS) as EndKind[]).map((value) => ({
+  value,
+  label: END_LABELS[value],
+}));
 
 function EndSelect({ id, label, value, help, disableZero, onChange }: {
   id: string; label: string; value: EndKind; help: string; disableZero?: boolean; onChange: (v: EndKind) => void;
