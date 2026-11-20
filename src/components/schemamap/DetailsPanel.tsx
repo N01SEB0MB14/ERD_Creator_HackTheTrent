@@ -1,17 +1,22 @@
 import { foreignKeySet, handleId } from "@/lib/graph";
 import { useSchemaStore } from "@/store/schemaStore";
 import { KeyBadges } from "./KeyBadges";
+import { RelationshipEditor } from "./RelationshipEditor";
 import { StatusBadge } from "./StatusBadge";
 
 export function DetailsPanel() {
   const { tables, relationships } = useSchemaStore((s) => s.schema);
   const selectedTable = useSchemaStore((s) => s.selectedTable);
+  const selectedRel = useSchemaStore((s) => s.selectedRelationshipId);
   const table = tables.find((t) => t.name === selectedTable);
+  const rel = relationships.find((r) => r.id === selectedRel);
   const fks = foreignKeySet(relationships);
 
   return (
     <aside className="w-[300px] shrink-0 overflow-auto border-l border-border bg-card p-4">
-      {!table ? (
+      {rel ? (
+        <RelationshipEditor rel={rel} />
+      ) : !table ? (
         <p className="mt-10 text-center text-sm text-muted-foreground">Select a table</p>
       ) : (
         <div className="space-y-5">

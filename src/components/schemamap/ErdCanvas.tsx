@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  applyNodeChanges, Background, ReactFlowProvider, useReactFlow, BackgroundVariant, Controls, ReactFlow, useEdgesState, useNodesState, type EdgeTypes, type NodeChange, type NodeTypes,
+  applyNodeChanges, Background, BackgroundVariant, Controls, ReactFlow, ReactFlowProvider, useReactFlow,
+  type Connection, type Edge, type EdgeTypes, type NodeChange, type NodeTypes,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { buildGraph, type TableNodeType } from "@/lib/graph";
-import { useSchemaStore } from "@/store/schemaStore";
+import { toast } from "sonner";
+import { cn } from "@/lib/utils";
+import { buildEdges, layoutNodes, positionsOf, syncNodes, type TableNodeType } from "@/lib/graph";
+import { isDuplicateRelationship, useSchemaStore, type NewRelationship } from "@/store/schemaStore";
 import { ErEdge } from "./ErEdge";
 import { TableNode } from "./TableNode";
 
@@ -19,41 +22,101 @@ export default function ErdCanvas() {
   );
 }
 
+// "table.column" handle id -> column name, given the node (table) id.
+const columnOf = (nodeId: string, handle: string | null | undefined) =>
+  handle && handle.startsWith(`${nodeId}.`) ? handle.slice(nodeId.length + 1) : null;
+
+function toRelationship(c: Connection | Edge): NewRelationship | null {
+  const fromColumn = columnOf(c.source, c.sourceHandle);
+  const toColumn = columnOf(c.target, c.targetHandle);
+  if (!fromColumn || !toColumn) return null;
+  return { fromTable: c.source, fromColumn, toTable: c.target, toColumn };
+}
+
+const isTextField = (el: EventTarget | null) =>
+  el instanceof HTMLElement && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
+
 function Canvas() {
   const { fitView } = useReactFlow();
   const schema = useSchemaStore((s) => s.schema);
   const selectedTable = useSchemaStore((s) => s.selectedTable);
-  const selectTable = useSchemaStore((s) => s.selectTable);
+  const selectedRel = useSchemaStore((s) => s.selectedRelationshipId);
+  const { selectTable, selectRelationship, addRelationship, removeRelationship } = useSchemaStore.getState();
 
-  const graph = useMemo(() => buildGraph(schema), [schema]);
-  const [nodes, setNodes] = useNodesState(graph.nodes);
-  const [edges, setEdges] = useEdgesState(graph.edges);
-  const firstGraph = useRef(graph);
+  // Node positions are canvas UI state. dagre + fitView run only when the set of tables changes.
+  const [nodes, setNodes] = useState<TableNodeType[]>(() => layoutNodes(schema));
+  const prevSchema = useRef(schema);
   useEffect(() => {
-    setNodes(graph.nodes);
-    setEdges(graph.edges);
-    if (graph === firstGraph.current) return; // initial mount uses the fitView prop
+    if (prevSchema.current === schema) return;
+    const { nodes: next, relayout } = syncNodes(nodes, prevSchema.current, schema);
+    prevSchema.current = schema;
+    setNodes(next);
+    if (!relayout) return;
     const id = requestAnimationFrame(() => requestAnimationFrame(() => void fitView({ padding: 0.2, duration: 300 })));
     return () => cancelAnimationFrame(id);
-  }, [graph, setNodes, setEdges, fitView]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [schema, fitView]);
 
-  // Selection is derived from the store; positions are untouched.
+  const edges = useMemo(() => buildEdges(schema, positionsOf(nodes)), [schema, nodes]);
+
   const viewNodes = useMemo(
     () => nodes.map((n) => (n.selected === (n.id === selectedTable) ? n : { ...n, selected: n.id === selectedTable })),
     [nodes, selectedTable],
   );
   const viewEdges = useMemo(
     () => edges.map((e) => {
-      const active = selectedTable !== null && (e.source === selectedTable || e.target === selectedTable);
+      const active = e.id === selectedRel || (selectedTable !== null && (e.source === selectedTable || e.target === selectedTable));
       const tone = active ? "active" : e.data?.status === "user-added" ? "user" : "muted";
       const className = { active: "erd-edge-active", user: "erd-edge-user", muted: "erd-edge" }[tone];
       return { ...e, className, zIndex: active ? 1 : 0, ...(e.data ? { data: { ...e.data, tone } } : {}) } as typeof e;
     }),
-    [edges, selectedTable],
+    [edges, selectedTable, selectedRel],
   );
+
+  const isValidConnection = useCallback((c: Connection | Edge) => {
+    const rel = toRelationship(c);
+    if (!rel) return false;
+    if (isDuplicateRelationship(useSchemaStore.getState().schema, rel)) {
+      toast.error("That relationship already exists", { id: "dup-connection" });
+      return false;
+    }
+    return true;
+  }, []);
+
+  const onConnect = useCallback((c: Connection) => {
+    const rel = toRelationship(c);
+    if (!rel) return;
+    const id = addRelationship(rel);
+    if (!id) { toast.error("Could not add relationship"); return; }
+    const tables = useSchemaStore.getState().schema.tables;
+    const col = (t: string, n: string) => tables.find((x) => x.name === t)?.columns.find((x) => x.name === n);
+    const from = col(rel.fromTable, rel.fromColumn);
+    const to = col(rel.toTable, rel.toColumn);
+    const notes: string[] = [];
+    if (!to?.primaryKey) notes.push(`${rel.toTable}.${rel.toColumn} is not a primary key`);
+    if (from && to && from.type !== to.type) notes.push(`types differ (${from.type} vs ${to.type})`);
+    if (notes.length) toast.warning(`Relationship added, but ${notes.join(" and ")}`);
+  }, [addRelationship]);
+
+  // Delete / Backspace removes the selected edge when focus is not in a text field.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Delete" && e.key !== "Backspace") return;
+      const id = useSchemaStore.getState().selectedRelationshipId;
+      if (!id || isTextField(e.target)) return;
+      e.preventDefault();
+      removeRelationship(id);
+      toast("Relationship removed");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [removeRelationship]);
+
+  const [connecting, setConnecting] = useState(false);
 
   return (
     <ReactFlow
+      className={cn(connecting && "erd-connecting")}
       nodes={viewNodes}
       edges={viewEdges}
       nodeTypes={nodeTypes}
@@ -62,8 +125,14 @@ function Canvas() {
         setNodes((ns) => applyNodeChanges(changes.filter((c) => c.type !== "select"), ns))
       }
       onNodeClick={(_, n) => selectTable(selectedTable === n.id ? null : n.id)}
+      onEdgeClick={(_, e) => selectRelationship(e.id)}
       onPaneClick={() => selectTable(null)}
-      nodesConnectable={false}
+      onConnect={onConnect}
+      onConnectStart={() => setConnecting(true)}
+      onConnectEnd={() => setConnecting(false)}
+      isValidConnection={isValidConnection}
+      nodesConnectable
+      deleteKeyCode={null}
       elementsSelectable
       fitView
     >

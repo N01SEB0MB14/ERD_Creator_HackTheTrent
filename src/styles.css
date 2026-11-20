@@ -190,7 +190,10 @@
   opacity: 0;
   transition: opacity 150ms;
 }
-.react-flow__node:hover .erd-handle { opacity: 1; }
+.react-flow__node:hover .erd-handle,
+.erd-connecting .erd-handle { opacity: 1; }
+.react-flow .erd-handle.connectingto { background: var(--primary); }
+.react-flow__edge { cursor: pointer; }
 .react-flow .erd-edge { color: var(--edge-muted); }
 .react-flow .erd-edge-user { color: var(--edge-user); }
 .react-flow .erd-edge-active { color: var(--primary); }

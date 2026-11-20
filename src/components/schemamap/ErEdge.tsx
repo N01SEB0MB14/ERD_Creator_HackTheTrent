@@ -16,7 +16,7 @@ export function ErEdge(props: EdgeProps<ErEdgeType>) {
   const showLabel = data.label && Math.abs(targetX - sourceX) >= MIN_LABEL_DX;
   return (
     <>
-      <BaseEdge path={path} style={data.identifying ? undefined : { strokeDasharray: "6 4" }} />
+      <BaseEdge path={path} interactionWidth={20} style={data.identifying ? undefined : { strokeDasharray: "6 4" }} />
       <EdgeSymbol x={sourceX} y={sy} dir={1} kind={data.childEnd} half={data.sourceHalf} />
       <EdgeSymbol x={targetX} y={ty} dir={-1} kind={data.parentEnd} half={data.targetHalf} />
       {showLabel && (

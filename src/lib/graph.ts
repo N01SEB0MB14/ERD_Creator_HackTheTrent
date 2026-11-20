@@ -56,40 +56,28 @@ export function foreignKeySet(rels: Relationship[]) {
   return new Set(rels.map((r) => handleId(r.fromTable, r.fromColumn)));
 }
 
-export function buildGraph(schema: SchemaState): { nodes: TableNodeType[]; edges: ErEdgeType[] } {
+export type Positions = Map<string, { x: number; y: number }>;
+
+/** Relationships whose tables and columns all exist; others are skipped with a warning. */
+function validRelationships(schema: SchemaState): Relationship[] {
   const byName = new Map(schema.tables.map((t) => [t.name, t]));
   const hasCol = (t: string, c: string) => byName.get(t)?.columns.some((col) => col.name === c) ?? false;
+  return schema.relationships.filter((r) => {
+    const ok = hasCol(r.fromTable, r.fromColumn) && hasCol(r.toTable, r.toColumn);
+    if (!ok) console.warn(`SchemaMap: skipping relationship ${r.id}, unknown table or column`);
+    return ok;
+  });
+}
 
-  const edges: ErEdgeType[] = [];
-  for (const r of schema.relationships) {
-    if (!hasCol(r.fromTable, r.fromColumn) || !hasCol(r.toTable, r.toColumn)) {
-      console.warn(`SchemaMap: skipping relationship ${r.id}, unknown table or column`);
-      continue;
-    }
-    edges.push({
-      id: r.id,
-      type: "erEdge",
-      source: r.fromTable,
-      target: r.toTable,
-      sourceHandle: handleId(r.fromTable, r.fromColumn),
-      targetHandle: handleId(r.toTable, r.toColumn),
-      data: {
-        ...relationshipEnds(r, schema),
-        status: r.status,
-        sourceOffset: 0, targetOffset: 0, sourceHalf: 7, targetHalf: 7,
-        ...(r.cardinality ? { label: LABELS[r.cardinality] } : {}),
-      },
-    });
-  }
-
+/** Runs dagre once for the whole schema. Call only when the set of tables changes. */
+export function layoutNodes(schema: SchemaState): TableNodeType[] {
   const g = new dagre.graphlib.Graph();
   g.setGraph({ rankdir: "LR", nodesep: 40, ranksep: 120 });
   g.setDefaultEdgeLabel(() => ({}));
   for (const t of schema.tables) g.setNode(t.name, { width: NODE_WIDTH, height: nodeHeight(t) });
-  for (const e of edges) if (e.source !== e.target) g.setEdge(e.source, e.target);
+  for (const r of validRelationships(schema)) if (r.fromTable !== r.toTable) g.setEdge(r.fromTable, r.toTable);
   dagre.layout(g);
-
-  const nodes: TableNodeType[] = schema.tables.map((t) => {
+  return schema.tables.map((t) => {
     const p = g.node(t.name);
     return {
       id: t.name,
@@ -98,8 +86,29 @@ export function buildGraph(schema: SchemaState): { nodes: TableNodeType[]; edges
       position: { x: p.x - NODE_WIDTH / 2, y: p.y - nodeHeight(t) / 2 },
     };
   });
+}
+
+/** Builds edges (symbols, labels, fan-out offsets) from the schema and current node positions. */
+export function buildEdges(schema: SchemaState, positions: Positions): ErEdgeType[] {
+  const heights = new Map(schema.tables.map((t) => [t.name, nodeHeight(t)]));
+  const centerY = (id: string) => (positions.get(id)?.y ?? 0) + (heights.get(id) ?? 0) / 2;
+
+  const edges: ErEdgeType[] = validRelationships(schema).map((r) => ({
+    id: r.id,
+    type: "erEdge",
+    source: r.fromTable,
+    target: r.toTable,
+    sourceHandle: handleId(r.fromTable, r.fromColumn),
+    targetHandle: handleId(r.toTable, r.toColumn),
+    data: {
+      ...relationshipEnds(r, schema),
+      status: r.status,
+      sourceOffset: 0, targetOffset: 0, sourceHalf: 7, targetHalf: 7,
+      ...(r.cardinality ? { label: LABELS[r.cardinality] } : {}),
+    },
+  }));
+
   // Fan out edges that share a handle so their end symbols don't overlap.
-  const centerY = (id: string) => g.node(id)?.y ?? 0;
   const fan = (end: "source" | "target") => {
     const groups = new Map<string, ErEdgeType[]>();
     for (const e of edges) {
@@ -119,6 +128,29 @@ export function buildGraph(schema: SchemaState): { nodes: TableNodeType[]; edges
   };
   fan("source");
   fan("target");
+  return edges;
+}
 
-  return { nodes, edges };
+export const positionsOf = (nodes: TableNodeType[]): Positions => new Map(nodes.map((n) => [n.id, n.position]));
+
+/** Same set of table names (order-insensitive)? */
+export const sameTableSet = (a: SchemaState, b: SchemaState) => {
+  if (a.tables.length !== b.tables.length) return false;
+  const names = new Set(a.tables.map((t) => t.name));
+  return b.tables.every((t) => names.has(t.name));
+};
+
+/**
+ * Reconciles canvas nodes with a new schema. Relayouts only when the set of tables changed;
+ * otherwise keeps every node's current position and refreshes its table data.
+ */
+export function syncNodes(prev: TableNodeType[], prevSchema: SchemaState, next: SchemaState) {
+  if (!sameTableSet(prevSchema, next)) return { nodes: layoutNodes(next), relayout: true };
+  const byName = new Map(next.tables.map((t) => [t.name, t]));
+  return { nodes: prev.map((n) => ({ ...n, data: byName.get(n.id) ?? n.data })), relayout: false };
+}
+
+export function buildGraph(schema: SchemaState): { nodes: TableNodeType[]; edges: ErEdgeType[] } {
+  const nodes = layoutNodes(schema);
+  return { nodes, edges: buildEdges(schema, positionsOf(nodes)) };
 }
