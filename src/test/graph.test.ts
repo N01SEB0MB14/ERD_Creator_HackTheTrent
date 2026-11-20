@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { sampleSchema } from "@/data/sampleSchema";
-import { buildGraph, relationshipEnds } from "@/lib/graph";
+import { buildGraph, relationshipEnds, slotOffsets } from "@/lib/graph";
 import type { Relationship } from "@/types/schema";
 
 const rel = (id: string) => sampleSchema.relationships.find((r) => r.id === id) as Relationship;
@@ -48,5 +48,47 @@ describe("relationshipEnds", () => {
   it("identifying only when FK is part of the child's PK", () => {
     expect(["r1", "r2", "r3", "r4"].map((id) => relationshipEnds(rel(id), sampleSchema).identifying))
       .toEqual([false, true, true, false]);
+  });
+});
+
+describe("slotOffsets", () => {
+  it("group of 1 has offset 0", () => {
+    expect(slotOffsets(1)).toEqual({ offsets: [0], half: 7 });
+  });
+  it("group of 2 gives -7 and +7 with half-height 7", () => {
+    expect(slotOffsets(2)).toEqual({ offsets: [-7, 7], half: 7 });
+  });
+  it("group of 3 spreads at most 24px with half-height below 7", () => {
+    const { offsets, half } = slotOffsets(3);
+    expect(Math.max(...offsets) - Math.min(...offsets)).toBeLessThanOrEqual(24);
+    expect(half).toBeLessThan(7);
+  });
+});
+
+describe("buildGraph fan-out", () => {
+  it("separates the two edges ending at orders.order_id, others stay centred", () => {
+    const edges = buildGraph(sampleSchema).edges;
+    const shared = edges.filter((e) => e.targetHandle === "orders.order_id");
+    expect(shared).toHaveLength(2);
+    expect(shared[0]?.data?.targetOffset).not.toBe(shared[1]?.data?.targetOffset);
+    for (const e of edges.filter((e) => e.targetHandle !== "orders.order_id")) {
+      expect(e.data?.targetOffset).toBe(0);
+    }
+    for (const e of edges) expect(e.data?.sourceOffset).toBe(0);
+  });
+});
+
+describe("edge labels", () => {
+  const label = (r: Partial<Relationship>) =>
+    buildGraph({ ...sampleSchema, relationships: [{ ...rel("r1"), ...r }] }).edges[0]?.data?.label;
+  it("sample relationships are all 1:N", () => {
+    expect(buildGraph(sampleSchema).edges.map((e) => e.data?.label)).toEqual(["1:N", "1:N", "1:N", "1:N"]);
+  });
+  it("one-to-one gives 1:1", () => {
+    expect(label({ cardinality: "one-to-one" })).toBe("1:1");
+  });
+  it("no cardinality gives no label", () => {
+    const { cardinality: _c, ...noCard } = rel("r1");
+    expect(buildGraph({ ...sampleSchema, relationships: [noCard] }).edges[0]?.data?.label).toBeUndefined();
   });
 });

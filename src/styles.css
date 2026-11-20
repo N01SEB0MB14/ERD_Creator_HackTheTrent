@@ -195,3 +195,19 @@
 .react-flow .erd-symbol { stroke: currentColor; stroke-width: 1.5; fill: none; }
 .react-flow .erd-symbol circle { fill: var(--background); }
 .react-flow__node-tableNode { cursor: pointer; }
+
+.erd-label {
+  position: absolute;
+  z-index: 1000;
+  pointer-events: none;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 15px;
+  color: var(--muted-foreground);
+}
+.erd-label[data-tone="active"] { color: var(--primary); border-color: var(--primary); font-weight: 600; }
+.erd-label[data-tone="user"] { color: var(--edge-user); border-color: var(--edge-user); }

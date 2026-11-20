@@ -29,7 +29,9 @@ export default function ErdCanvas() {
   const viewEdges = useMemo(
     () => edges.map((e) => {
       const active = selectedTable !== null && (e.source === selectedTable || e.target === selectedTable);
-      return { ...e, className: active ? "erd-edge-active" : e.data?.status === "user-added" ? "erd-edge-user" : "erd-edge", zIndex: active ? 1 : 0 };
+      const tone = active ? "active" : e.data?.status === "user-added" ? "user" : "muted";
+      const className = { active: "erd-edge-active", user: "erd-edge-user", muted: "erd-edge" }[tone];
+      return { ...e, className, zIndex: active ? 1 : 0, ...(e.data ? { data: { ...e.data, tone } } : {}) } as typeof e;
     }),
     [edges, selectedTable],
   );

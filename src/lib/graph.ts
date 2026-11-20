@@ -17,6 +17,13 @@ export type ErEdgeData = {
   childEnd: EndKind;
   identifying: boolean;
   status: Relationship["status"];
+  sourceOffset: number;
+  targetOffset: number;
+  sourceHalf: number;
+  targetHalf: number;
+  label?: string;
+  /** Visual state, set by the canvas from the current selection. */
+  tone?: "muted" | "active" | "user";
 };
 export type ErEdgeType = Edge<ErEdgeData, "erEdge">;
 
@@ -27,6 +34,21 @@ export function relationshipEnds(rel: Relationship, schema: SchemaState) {
   const childEnd: EndKind = card === "one-to-one" ? "zero-or-one" : "zero-or-many";
   const parentEnd: EndKind = card === "many-to-many" ? "zero-or-many" : fk?.nullable ? "zero-or-one" : "exactly-one";
   return { parentEnd, childEnd, identifying: fk?.primaryKey === true };
+}
+
+const LABELS: Record<NonNullable<Relationship["cardinality"]>, string> = {
+  "one-to-one": "1:1",
+  "one-to-many": "1:N",
+  "many-to-many": "N:N",
+};
+export const cardinalityLabel = (c: Relationship["cardinality"]) => (c ? LABELS[c] : undefined);
+
+/** Vertical offsets for `count` edges sharing a handle, plus the symbol half-height. */
+export function slotOffsets(count: number): { offsets: number[]; half: number } {
+  if (count <= 1) return { offsets: [0], half: 7 };
+  const spacing = Math.min(14, 24 / (count - 1));
+  const offsets = Array.from({ length: count }, (_, i) => (i - (count - 1) / 2) * spacing);
+  return { offsets, half: Math.min(7, spacing / 2) };
 }
 
 /** Set of "table.column" keys that are the FK side of any relationship. */
@@ -51,7 +73,12 @@ export function buildGraph(schema: SchemaState): { nodes: TableNodeType[]; edges
       target: r.toTable,
       sourceHandle: handleId(r.fromTable, r.fromColumn),
       targetHandle: handleId(r.toTable, r.toColumn),
-      data: { ...relationshipEnds(r, schema), status: r.status },
+      data: {
+        ...relationshipEnds(r, schema),
+        status: r.status,
+        sourceOffset: 0, targetOffset: 0, sourceHalf: 7, targetHalf: 7,
+        ...(r.cardinality ? { label: LABELS[r.cardinality] } : {}),
+      },
     });
   }
 
@@ -71,5 +98,27 @@ export function buildGraph(schema: SchemaState): { nodes: TableNodeType[]; edges
       position: { x: p.x - NODE_WIDTH / 2, y: p.y - nodeHeight(t) / 2 },
     };
   });
+  // Fan out edges that share a handle so their end symbols don't overlap.
+  const centerY = (id: string) => g.node(id)?.y ?? 0;
+  const fan = (end: "source" | "target") => {
+    const groups = new Map<string, ErEdgeType[]>();
+    for (const e of edges) {
+      const key = (end === "source" ? e.sourceHandle : e.targetHandle) ?? "";
+      groups.set(key, [...(groups.get(key) ?? []), e]);
+    }
+    for (const group of groups.values()) {
+      const other = (e: ErEdgeType) => centerY(end === "source" ? e.target : e.source);
+      group.sort((a, b) => other(a) - other(b));
+      const { offsets, half } = slotOffsets(group.length);
+      group.forEach((e, i) => {
+        if (!e.data) return;
+        if (end === "source") { e.data.sourceOffset = offsets[i] ?? 0; e.data.sourceHalf = half; }
+        else { e.data.targetOffset = offsets[i] ?? 0; e.data.targetHalf = half; }
+      });
+    }
+  };
+  fan("source");
+  fan("target");
+
   return { nodes, edges };
 }
