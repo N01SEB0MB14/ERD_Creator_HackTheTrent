@@ -7,6 +7,7 @@ import { useSchemaStore } from "./schemaStore";
 type ImportStore = {
   rawText: string;
   errors: ParseError[];
+  warnings: string[];
   setRawText: (text: string) => void;
   setErrors: (errors: ParseError[]) => void;
   submit: (text?: string) => boolean;
@@ -15,18 +16,21 @@ type ImportStore = {
 export const useImportStore = create<ImportStore>((set, get) => ({
   rawText: "",
   errors: [],
-  setRawText: (rawText) => set({ rawText, errors: [] }),
-  setErrors: (errors) => set({ errors }),
+  warnings: [],
+  setRawText: (rawText) => set({ rawText, errors: [], warnings: [] }),
+  setErrors: (errors) => set({ errors, warnings: [] }),
   submit: (text) => {
     const result = parseSchemaJson(text ?? get().rawText);
     if (!result.ok) {
-      set({ errors: result.errors });
+      set({ errors: result.errors, warnings: [] });
       return false;
     }
     useSchemaStore.getState().setSchema(result.schema);
-    set({ errors: [] });
+    set({ errors: [], warnings: result.warnings });
     const { tables, relationships } = result.schema;
-    toast.success(`Loaded ${tables.length} tables and ${relationships.length} relationships`);
+    const msg = `Loaded ${tables.length} tables and ${relationships.length} relationships`;
+    if (result.warnings.length) toast.warning(msg);
+    else toast.success(msg);
     return true;
   },
 }));

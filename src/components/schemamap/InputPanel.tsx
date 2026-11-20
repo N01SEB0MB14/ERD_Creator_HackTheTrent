@@ -3,6 +3,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useImportStore } from "@/store/importStore";
 import { useSchemaStore } from "@/store/schemaStore";
 import { ImportErrors } from "./ImportErrors";
+import { ImportWarnings } from "./ImportWarnings";
 import { JsonHelp } from "./JsonHelp";
 
 export function InputPanel() {
@@ -32,6 +33,7 @@ export function InputPanel() {
       </div>
       <p className="-mt-1 text-[10px] text-muted-foreground">Ctrl/⌘ + Enter to load</p>
       <ImportErrors />
+      <ImportWarnings />
       <JsonHelp />
     </aside>
   );

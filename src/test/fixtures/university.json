@@ -1,0 +1,53 @@
+{
+  "database": "university_db",
+  "tables": [
+    { "name": "departments", "columns": [
+        { "name": "department_id", "type": "SERIAL", "primaryKey": true, "nullable": false },
+        { "name": "department_name", "type": "VARCHAR(100)", "nullable": false },
+        { "name": "building", "type": "VARCHAR(100)", "nullable": true } ],
+      "primaryKey": ["department_id"], "foreignKeys": [], "uniqueConstraints": [] },
+    { "name": "students", "columns": [
+        { "name": "student_id", "type": "SERIAL", "primaryKey": true, "nullable": false },
+        { "name": "first_name", "type": "VARCHAR(50)", "nullable": false },
+        { "name": "last_name", "type": "VARCHAR(50)", "nullable": false },
+        { "name": "email", "type": "VARCHAR(150)", "nullable": false, "unique": true },
+        { "name": "date_of_birth", "type": "DATE", "nullable": true },
+        { "name": "department_id", "type": "INT", "nullable": true },
+        { "name": "enrollment_date", "type": "DATE", "nullable": true, "default": "CURRENT_DATE" } ],
+      "primaryKey": ["student_id"],
+      "foreignKeys": [ { "column": "department_id", "references": { "table": "departments", "column": "department_id" } } ],
+      "uniqueConstraints": [] },
+    { "name": "lecturers", "columns": [
+        { "name": "lecturer_id", "type": "SERIAL", "primaryKey": true, "nullable": false },
+        { "name": "first_name", "type": "VARCHAR(50)", "nullable": false },
+        { "name": "last_name", "type": "VARCHAR(50)", "nullable": false },
+        { "name": "email", "type": "VARCHAR(150)", "nullable": true, "unique": true },
+        { "name": "department_id", "type": "INT", "nullable": true } ],
+      "primaryKey": ["lecturer_id"],
+      "foreignKeys": [ { "column": "department_id", "references": { "table": "departments", "column": "department_id" } } ],
+      "uniqueConstraints": [] },
+    { "name": "courses", "columns": [
+        { "name": "course_id", "type": "SERIAL", "primaryKey": true, "nullable": false },
+        { "name": "course_name", "type": "VARCHAR(100)", "nullable": false },
+        { "name": "course_code", "type": "VARCHAR(20)", "nullable": false, "unique": true },
+        { "name": "credits", "type": "INT", "nullable": true, "default": 15 },
+        { "name": "department_id", "type": "INT", "nullable": false },
+        { "name": "lecturer_id", "type": "INT", "nullable": true } ],
+      "primaryKey": ["course_id"],
+      "foreignKeys": [
+        { "column": "department_id", "references": { "table": "departments", "column": "department_id" } },
+        { "column": "lecturer_id", "references": { "table": "lecturers", "column": "lecturer_id" } } ],
+      "uniqueConstraints": [] },
+    { "name": "enrollments", "columns": [
+        { "name": "enrollment_id", "type": "SERIAL", "primaryKey": true, "nullable": false },
+        { "name": "student_id", "type": "INT", "nullable": false },
+        { "name": "course_id", "type": "INT", "nullable": false },
+        { "name": "enrollment_date", "type": "DATE", "nullable": true, "default": "CURRENT_DATE" },
+        { "name": "grade", "type": "DECIMAL(5,2)", "nullable": true } ],
+      "primaryKey": ["enrollment_id"],
+      "foreignKeys": [
+        { "column": "student_id", "references": { "table": "students", "column": "student_id" } },
+        { "column": "course_id", "references": { "table": "courses", "column": "course_id" } } ],
+      "uniqueConstraints": [ { "columns": ["student_id", "course_id"] } ] }
+  ]
+}

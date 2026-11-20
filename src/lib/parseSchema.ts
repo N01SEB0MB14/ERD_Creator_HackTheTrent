@@ -2,21 +2,39 @@ import { z } from "zod";
 import type { Relationship, SchemaState } from "@/types/schema";
 
 export type ParseError = { path: string; message: string };
-export type ParseResult = { ok: true; schema: SchemaState } | { ok: false; errors: ParseError[] };
+export type ParseResult =
+  | { ok: true; schema: SchemaState; warnings: string[] }
+  | { ok: false; errors: ParseError[] };
 
 export const MAX_BYTES = 2 * 1024 * 1024;
 
+// Lenient input shapes. passthrough() keeps unknown keys so we can warn about them.
+const refIn = z.object({
+  table: z.string(),
+  column: z.string().optional(),
+  columns: z.array(z.string()).optional(),
+}).passthrough();
 const columnIn = z.object({
   name: z.string().min(1, "Column name is required"),
   type: z.string(),
   nullable: z.boolean().optional(),
   primaryKey: z.boolean().optional(),
-});
+  unique: z.boolean().optional(),
+  references: refIn.optional(),
+}).passthrough();
+const fkIn = z.object({
+  column: z.string().optional(),
+  columns: z.array(z.string()).optional(),
+  references: refIn,
+}).passthrough();
 const tableIn = z.object({
   name: z.string().min(1, "Table name is required"),
   schema: z.string().optional(),
   columns: z.array(columnIn).min(1, "A table needs at least one column"),
-});
+  primaryKey: z.array(z.string()).optional(),
+  foreignKeys: z.array(fkIn).optional(),
+  uniqueConstraints: z.array(z.object({ columns: z.array(z.string()) }).passthrough()).optional(),
+}).passthrough();
 const relIn = z.object({
   id: z.string().optional(),
   fromTable: z.string(),
@@ -25,11 +43,20 @@ const relIn = z.object({
   toColumn: z.string(),
   cardinality: z.enum(["one-to-one", "one-to-many", "many-to-many"]).optional(),
   status: z.enum(["detected", "user-added"]).optional(),
-});
+}).passthrough();
 const schemaIn = z.object({
   tables: z.array(tableIn).min(1, "At least one table is required"),
   relationships: z.array(relIn).optional(),
 });
+
+// Recognised keys per object kind (used or intentionally ignored).
+const KNOWN = {
+  tables: ["name", "schema", "columns", "primaryKey", "foreignKeys", "uniqueConstraints"],
+  columns: ["name", "type", "nullable", "primaryKey", "unique", "references", "default"],
+  relationships: ["id", "fromTable", "fromColumn", "toTable", "toColumn", "cardinality", "status"],
+  "foreign keys": ["column", "columns", "references"],
+} as const;
+type Kind = keyof typeof KNOWN;
 
 export function formatPath(path: (string | number)[]): string {
   return path.reduce<string>((acc, p) => (typeof p === "number" ? `${acc}[${p}]` : acc ? `${acc}.${p}` : p), "") || "(root)";
@@ -55,6 +82,8 @@ function stripFences(text: string): string {
   return (m ? (m[1] ?? "") : t).trim();
 }
 
+type Candidate = { fromTable: string; fromColumn: string; toTable: string; toColumn: string; cardinality: NonNullable<Relationship["cardinality"]> };
+
 export function parseSchemaJson(text: string): ParseResult {
   if (!text || text.trim() === "") return fail("(input)", "Paste a schema first");
   if (new TextEncoder().encode(text).length > MAX_BYTES) return fail("(input)", "Input is larger than 2 MB");
@@ -74,16 +103,40 @@ export function parseSchemaJson(text: string): ParseResult {
   const errors: ParseError[] = [];
   const { tables: tIn, relationships: rIn = [] } = parsed.data;
 
-  const tables = tIn.map((t) => ({
-    schema: t.schema ?? "public",
-    name: t.name,
-    columns: t.columns.map((c) => ({
-      name: c.name,
-      type: c.type,
-      nullable: c.nullable ?? !c.primaryKey,
-      ...(c.primaryKey !== undefined ? { primaryKey: c.primaryKey } : {}),
-    })),
-  }));
+  // Unknown-key tracking: kind -> key -> count
+  const unknown = new Map<Kind, Map<string, number>>();
+  const scan = (kind: Kind, obj: Record<string, unknown>) => {
+    const known: readonly string[] = KNOWN[kind];
+    for (const k of Object.keys(obj)) {
+      if (known.includes(k)) continue;
+      const m = unknown.get(kind) ?? new Map<string, number>();
+      m.set(k, (m.get(k) ?? 0) + 1);
+      unknown.set(kind, m);
+    }
+  };
+
+  const tables = tIn.map((t, i) => {
+    scan("tables", t);
+    const pkList = t.primaryKey ?? [];
+    for (const pk of pkList) {
+      if (!t.columns.some((c) => c.name === pk))
+        errors.push({ path: `tables[${i}].primaryKey`, message: `Table "${t.name}": primaryKey column "${pk}" not found` });
+    }
+    return {
+      schema: t.schema ?? "public",
+      name: t.name,
+      columns: t.columns.map((c) => {
+        scan("columns", c);
+        const isPk = c.primaryKey === true || pkList.includes(c.name);
+        return {
+          name: c.name,
+          type: c.type,
+          nullable: c.nullable ?? !isPk,
+          ...(isPk ? { primaryKey: true } : c.primaryKey === false ? { primaryKey: false } : {}),
+        };
+      }),
+    };
+  });
 
   const seenTables = new Set<string>();
   tables.forEach((t, i) => {
@@ -96,30 +149,90 @@ export function parseSchemaJson(text: string): ParseResult {
     });
   });
 
+  const byName = new Map(tables.map((t) => [t.name, t]));
+  const hasCol = (tbl: string, col: string) => byName.get(tbl)?.columns.some((c) => c.name === col) ?? false;
+
   const taken = new Set(rIn.flatMap((r) => (r.id ? [r.id] : [])));
   let n = 0;
   const nextId = () => { let id: string; do id = `rel-${++n}`; while (taken.has(id)); taken.add(id); return id; };
+  const pairKey = (r: { fromTable: string; fromColumn: string; toTable: string; toColumn: string }) =>
+    `${r.fromTable}.${r.fromColumn}->${r.toTable}.${r.toColumn}`;
 
-  const byName = new Map(tables.map((t) => [t.name, t]));
+  // 1. Top-level relationships (unchanged behaviour)
   const seenRel = new Set<string>();
-  const relationships: Relationship[] = rIn.map((r, i) => {
+  const seenPairs = new Set<string>();
+  const relationships: Relationship[] = [];
+  rIn.forEach((r, i) => {
+    scan("relationships", r);
     const id = r.id ?? nextId();
     const path = `relationships[${i}]`;
     if (seenRel.has(id)) errors.push({ path: `${path}.id`, message: `Duplicate relationship id "${id}"` });
     seenRel.add(id);
     for (const [side, tbl, col] of [["from", r.fromTable, r.fromColumn], ["to", r.toTable, r.toColumn]] as const) {
-      const t = byName.get(tbl);
-      if (!t) errors.push({ path: `${path}.${side}Table`, message: `Relationship ${id}: table "${tbl}" not found` });
-      else if (!t.columns.some((c) => c.name === col))
+      if (!byName.has(tbl)) errors.push({ path: `${path}.${side}Table`, message: `Relationship ${id}: table "${tbl}" not found` });
+      else if (!hasCol(tbl, col))
         errors.push({ path: `${path}.${side}Column`, message: `Relationship ${id}: column "${col}" not found in table "${tbl}"` });
     }
-    return {
+    seenPairs.add(pairKey(r));
+    relationships.push({
       id,
       fromTable: r.fromTable, fromColumn: r.fromColumn, toTable: r.toTable, toColumn: r.toColumn,
       ...(r.cardinality ? { cardinality: r.cardinality } : {}),
       status: r.status ?? "detected",
-    };
+    });
   });
 
-  return errors.length ? { ok: false, errors } : { ok: true, schema: { tables, relationships } };
+  // 2. Nested foreign keys, in table order then foreign key order.
+  tIn.forEach((t, ti) => {
+    const pkCols = tables[ti]?.columns.filter((c) => c.primaryKey).map((c) => c.name) ?? [];
+    const isUniqueSingle = (col: string) =>
+      t.columns.some((c) => c.name === col && c.unique === true) ||
+      (t.uniqueConstraints ?? []).some((u) => u.columns.length === 1 && u.columns[0] === col) ||
+      (pkCols.length === 1 && pkCols[0] === col);
+
+    const candidates: { path: string; c: Candidate }[] = [];
+    const addPairs = (path: string, from: string[], ref: z.infer<typeof refIn>) => {
+      const to = ref.columns ?? (ref.column !== undefined ? [ref.column] : []);
+      if (from.length === 0 || from.length !== to.length) {
+        errors.push({ path, message: `Foreign key on "${t.name}": ${from.length} column(s) but ${to.length} referenced column(s)` });
+        return;
+      }
+      const card: Candidate["cardinality"] = from.length === 1 && isUniqueSingle(from[0] as string) ? "one-to-one" : "one-to-many";
+      from.forEach((f, k) => candidates.push({ path, c: { fromTable: t.name, fromColumn: f, toTable: ref.table, toColumn: to[k] as string, cardinality: card } }));
+    };
+
+    (t.foreignKeys ?? []).forEach((fk, fi) => {
+      scan("foreign keys", fk);
+      const from = fk.columns ?? (fk.column !== undefined ? [fk.column] : []);
+      addPairs(`tables[${ti}].foreignKeys[${fi}]`, from, fk.references);
+    });
+    t.columns.forEach((c, ci) => {
+      if (c.references) addPairs(`tables[${ti}].columns[${ci}].references`, [c.name], c.references);
+    });
+
+    for (const { path, c } of candidates) {
+      const label = `Foreign key ${c.fromTable}.${c.fromColumn}`;
+      let bad = false;
+      if (!hasCol(c.fromTable, c.fromColumn)) { errors.push({ path, message: `${label}: column "${c.fromColumn}" not found in table "${c.fromTable}"` }); bad = true; }
+      if (!byName.has(c.toTable)) { errors.push({ path, message: `${label}: table "${c.toTable}" not found` }); bad = true; }
+      else if (!hasCol(c.toTable, c.toColumn)) { errors.push({ path, message: `${label}: column "${c.toColumn}" not found in table "${c.toTable}"` }); bad = true; }
+      if (bad || seenPairs.has(pairKey(c))) continue;
+      seenPairs.add(pairKey(c));
+      relationships.push({ id: nextId(), ...c, cardinality: c.cardinality, status: "detected" });
+    }
+  });
+
+  if (errors.length) return { ok: false, errors };
+
+  const warnings: string[] = [];
+  for (const [kind, keys] of unknown) {
+    for (const [key, count] of keys) {
+      const noun = count === 1 ? kind.replace(/s$/, "") : kind;
+      warnings.push(`Ignored unrecognised field "${key}" (on ${count} ${noun})`);
+    }
+  }
+  if (tables.length >= 2 && relationships.length === 0)
+    warnings.push('No relationships found. Add a "relationships" array, or "foreignKeys" on each table.');
+
+  return { ok: true, schema: { tables, relationships }, warnings };
 }

@@ -7,7 +7,7 @@ const valid = JSON.stringify({ tables: [{ name: "only", columns: [{ name: "id", 
 describe("import store", () => {
   beforeEach(() => {
     useSchemaStore.getState().resetToSample();
-    useImportStore.setState({ rawText: "", errors: [] });
+    useImportStore.setState({ rawText: "", errors: [], warnings: [] });
   });
 
   it("invalid text leaves the schema unchanged and sets errors", () => {
@@ -29,5 +29,16 @@ describe("import store", () => {
     useImportStore.getState().submit(valid);
     useSchemaStore.getState().resetToSample();
     expect(useSchemaStore.getState().schema.tables).toHaveLength(5);
+  });
+
+  it("successful import with warnings sets warnings; editing clears them", () => {
+    const two = JSON.stringify({ tables: [
+      { name: "a", columns: [{ name: "id", type: "int" }] },
+      { name: "b", columns: [{ name: "id", type: "int" }] },
+    ] });
+    useImportStore.getState().submit(two);
+    expect(useImportStore.getState().warnings.length).toBeGreaterThan(0);
+    useImportStore.getState().setRawText("x");
+    expect(useImportStore.getState().warnings).toEqual([]);
   });
 });
