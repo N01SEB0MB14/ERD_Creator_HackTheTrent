@@ -1,0 +1,53 @@
+import { useEffect, useMemo } from "react";
+import {
+  applyNodeChanges, Background, BackgroundVariant, Controls, ReactFlow, useEdgesState, useNodesState, type NodeChange, type NodeTypes,
+} from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
+import { buildGraph, type TableNodeType } from "@/lib/graph";
+import { useSchemaStore } from "@/store/schemaStore";
+import { TableNode } from "./TableNode";
+
+const nodeTypes: NodeTypes = { tableNode: TableNode };
+
+export default function ErdCanvas() {
+  const schema = useSchemaStore((s) => s.schema);
+  const selectedTable = useSchemaStore((s) => s.selectedTable);
+  const selectTable = useSchemaStore((s) => s.selectTable);
+
+  const graph = useMemo(() => buildGraph(schema), [schema]);
+  const [nodes, setNodes] = useNodesState(graph.nodes);
+  const [edges, setEdges] = useEdgesState(graph.edges);
+  useEffect(() => { setNodes(graph.nodes); setEdges(graph.edges); }, [graph, setNodes, setEdges]);
+
+  // Selection is derived from the store; positions are untouched.
+  const viewNodes = useMemo(
+    () => nodes.map((n) => (n.selected === (n.id === selectedTable) ? n : { ...n, selected: n.id === selectedTable })),
+    [nodes, selectedTable],
+  );
+  const viewEdges = useMemo(
+    () => edges.map((e) => {
+      const active = selectedTable !== null && (e.source === selectedTable || e.target === selectedTable);
+      return { ...e, className: active ? "erd-edge-active" : "erd-edge", zIndex: active ? 1 : 0 };
+    }),
+    [edges, selectedTable],
+  );
+
+  return (
+    <ReactFlow
+      nodes={viewNodes}
+      edges={viewEdges}
+      nodeTypes={nodeTypes}
+      onNodesChange={(changes: NodeChange<TableNodeType>[]) =>
+        setNodes((ns) => applyNodeChanges(changes.filter((c) => c.type !== "select"), ns))
+      }
+      onNodeClick={(_, n) => selectTable(selectedTable === n.id ? null : n.id)}
+      onPaneClick={() => selectTable(null)}
+      nodesConnectable={false}
+      elementsSelectable
+      fitView
+    >
+      <Background variant={BackgroundVariant.Dots} gap={18} size={1} />
+      <Controls showInteractive={false} />
+    </ReactFlow>
+  );
+}
