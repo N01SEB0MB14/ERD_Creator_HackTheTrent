@@ -1,13 +1,15 @@
 import { useEffect, useMemo } from "react";
 import {
-  applyNodeChanges, Background, BackgroundVariant, Controls, ReactFlow, useEdgesState, useNodesState, type NodeChange, type NodeTypes,
+  applyNodeChanges, Background, BackgroundVariant, Controls, ReactFlow, useEdgesState, useNodesState, type EdgeTypes, type NodeChange, type NodeTypes,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { buildGraph, type TableNodeType } from "@/lib/graph";
 import { useSchemaStore } from "@/store/schemaStore";
+import { ErEdge } from "./ErEdge";
 import { TableNode } from "./TableNode";
 
 const nodeTypes: NodeTypes = { tableNode: TableNode };
+const edgeTypes: EdgeTypes = { erEdge: ErEdge };
 
 export default function ErdCanvas() {
   const schema = useSchemaStore((s) => s.schema);
@@ -27,7 +29,7 @@ export default function ErdCanvas() {
   const viewEdges = useMemo(
     () => edges.map((e) => {
       const active = selectedTable !== null && (e.source === selectedTable || e.target === selectedTable);
-      return { ...e, className: active ? "erd-edge-active" : "erd-edge", zIndex: active ? 1 : 0 };
+      return { ...e, className: active ? "erd-edge-active" : e.data?.status === "user-added" ? "erd-edge-user" : "erd-edge", zIndex: active ? 1 : 0 };
     }),
     [edges, selectedTable],
   );
@@ -37,6 +39,7 @@ export default function ErdCanvas() {
       nodes={viewNodes}
       edges={viewEdges}
       nodeTypes={nodeTypes}
+      edgeTypes={edgeTypes}
       onNodesChange={(changes: NodeChange<TableNodeType>[]) =>
         setNodes((ns) => applyNodeChanges(changes.filter((c) => c.type !== "select"), ns))
       }

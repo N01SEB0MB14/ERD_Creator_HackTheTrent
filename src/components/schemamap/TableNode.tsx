@@ -1,8 +1,12 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
+import { useSchemaStore } from "@/store/schemaStore";
+import { KeyBadges } from "./KeyBadges";
 import { cn } from "@/lib/utils";
-import { HEADER_HEIGHT, NODE_WIDTH, ROW_HEIGHT, handleId, type TableNodeType } from "@/lib/graph";
+import { HEADER_HEIGHT, NODE_WIDTH, ROW_HEIGHT, foreignKeySet, handleId, type TableNodeType } from "@/lib/graph";
 
 export function TableNode({ data: table, selected }: NodeProps<TableNodeType>) {
+  const relationships = useSchemaStore((s) => s.schema.relationships);
+  const fks = foreignKeySet(relationships);
   return (
     <div
       style={{ width: NODE_WIDTH }}
@@ -26,7 +30,7 @@ export function TableNode({ data: table, selected }: NodeProps<TableNodeType>) {
             <Handle type="target" position={Position.Left} id={id} className="erd-handle" />
             <span className="flex items-center gap-1.5">
               {c.name}
-              {c.primaryKey && <span className="rounded bg-primary/10 px-1 text-[9px] font-bold text-primary">PK</span>}
+              <KeyBadges pk={c.primaryKey === true} fk={fks.has(id)} />
             </span>
             <span className="text-muted-foreground">{c.type}</span>
             <Handle type="source" position={Position.Right} id={id} className="erd-handle" />

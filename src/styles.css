@@ -98,6 +98,7 @@
   --ring: oklch(0.6 0.13 185);
   --grid-dot: oklch(0.82 0.005 250);
   --edge-muted: oklch(0.72 0.01 250);
+  --edge-user: oklch(0.68 0.16 55);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
@@ -186,7 +187,11 @@
   transition: opacity 150ms;
 }
 .react-flow__node:hover .erd-handle { opacity: 1; }
-.react-flow .erd-edge .react-flow__edge-path { stroke: var(--edge-muted); stroke-width: 1.5; }
-.react-flow .erd-edge-active .react-flow__edge-path { stroke: var(--primary); stroke-width: 2.5; }
-.react-flow .erd-edge-active .react-flow__edge-text { fill: var(--primary); font-weight: 600; }
+.react-flow .erd-edge { color: var(--edge-muted); }
+.react-flow .erd-edge-user { color: var(--edge-user); }
+.react-flow .erd-edge-active { color: var(--primary); }
+.react-flow .react-flow__edge .react-flow__edge-path { stroke: currentColor; stroke-width: 1.5; }
+.react-flow .erd-edge-active .react-flow__edge-path { stroke-width: 2.25; }
+.react-flow .erd-symbol { stroke: currentColor; stroke-width: 1.5; fill: none; }
+.react-flow .erd-symbol circle { fill: var(--background); }
 .react-flow__node-tableNode { cursor: pointer; }

@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { useSchemaStore } from "@/store/schemaStore";
 
 describe("schema store", () => {
-  it("starts with 4 tables and 3 relationships", () => {
+  it("starts with 5 tables and 4 relationships", () => {
     const { schema } = useSchemaStore.getState();
-    expect(schema.tables).toHaveLength(4);
-    expect(schema.relationships).toHaveLength(3);
+    expect(schema.tables).toHaveLength(5);
+    expect(schema.relationships).toHaveLength(4);
   });
   it("selects and deselects a table", () => {
     useSchemaStore.getState().selectTable("orders");

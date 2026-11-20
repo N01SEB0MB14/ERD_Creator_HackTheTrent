@@ -1,10 +1,13 @@
+import { foreignKeySet, handleId } from "@/lib/graph";
 import { useSchemaStore } from "@/store/schemaStore";
+import { KeyBadges } from "./KeyBadges";
 import { StatusBadge } from "./StatusBadge";
 
 export function DetailsPanel() {
   const { tables, relationships } = useSchemaStore((s) => s.schema);
   const selectedTable = useSchemaStore((s) => s.selectedTable);
   const table = tables.find((t) => t.name === selectedTable);
+  const fks = foreignKeySet(relationships);
 
   return (
     <aside className="w-[300px] shrink-0 overflow-auto border-l border-border bg-card p-4">
@@ -21,7 +24,7 @@ export function DetailsPanel() {
             <ul className="space-y-1.5">
               {table.columns.map((c) => (
                 <li key={c.name} className="flex justify-between font-mono text-xs">
-                  <span>{c.name}{c.primaryKey && <span className="ml-1 text-primary">PK</span>}</span>
+                  <span className="flex items-center gap-1.5">{c.name}<KeyBadges pk={c.primaryKey === true} fk={fks.has(handleId(table.name, c.name))} /></span>
                   <span className="text-muted-foreground">{c.type} · {c.nullable ? "null" : "not null"}</span>
                 </li>
               ))}

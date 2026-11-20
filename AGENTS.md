@@ -31,4 +31,4 @@ use the editor.
 
 ## Architecture
 - `src/store/schemaStore.ts` (Zustand) is the single source of truth for schema state; components read only via `useSchemaStore`, never the raw JSON or sample data — matches the DFD's D1 store.
-- SchemaMap UI lives in `src/components/schemamap/`, one small component per file; `DiagramPanel` lazy-loads the React Flow canvas client-only (SSR safety), and graph building/layout lives in the pure `src/lib/graph.ts` so it stays testable.
+- SchemaMap UI lives in `src/components/schemamap/`, one small component per file; `DiagramPanel` lazy-loads the React Flow canvas client-only (SSR safety), and graph building, layout and crow's foot end derivation live in the pure `src/lib/graph.ts` so it stays testable.
