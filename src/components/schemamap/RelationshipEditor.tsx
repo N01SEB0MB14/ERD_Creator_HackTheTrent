@@ -3,20 +3,44 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
+import { relationshipEnds, type EndKind } from "@/lib/graph";
 import { useSchemaStore } from "@/store/schemaStore";
 import type { Relationship } from "@/types/schema";
 import { StatusBadge } from "./StatusBadge";
 
-const OPTIONS: { value: NonNullable<Relationship["cardinality"]>; label: string }[] = [
-  { value: "one-to-one", label: "One to one" },
-  { value: "one-to-many", label: "One to many" },
-  { value: "many-to-many", label: "Many to many" },
+const OPTIONS: { value: EndKind; label: string }[] = [
+  { value: "exactly-one", label: "Exactly one" },
+  { value: "zero-or-one", label: "Zero or one" },
+  { value: "one-or-many", label: "One or many" },
+  { value: "zero-or-many", label: "Zero or many" },
 ];
 
+function EndSelect({ id, label, value, help, disableZero, onChange }: {
+  id: string; label: string; value: EndKind; help: string; disableZero?: boolean; onChange: (v: EndKind) => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id} className="text-xs">{label}</Label>
+      <Select value={value} onValueChange={(v) => onChange(v as EndKind)}>
+        <SelectTrigger id={id} className="h-8 text-xs"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          {OPTIONS.map((o) => (
+            <SelectItem key={o.value} value={o.value} className="text-xs" disabled={disableZero === true && o.value.startsWith("zero")}>
+              {o.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <p className="text-[11px] text-muted-foreground">{help}</p>
+    </div>
+  );
+}
+
 export function RelationshipEditor({ rel }: { rel: Relationship }) {
-  const tables = useSchemaStore((s) => s.schema.tables);
-  const { updateRelationship, setColumnNullable, removeRelationship } = useSchemaStore.getState();
+  const schema = useSchemaStore((s) => s.schema);
+  const tables = schema.tables;
+  const ends = relationshipEnds(rel, schema);
+  const { updateRelationship, removeRelationship } = useSchemaStore.getState();
   const fk = tables.find((t) => t.name === rel.fromTable)?.columns.find((c) => c.name === rel.fromColumn);
   const fkInPk = fk?.primaryKey === true;
 
@@ -30,33 +54,21 @@ export function RelationshipEditor({ rel }: { rel: Relationship }) {
         <div className="mt-2"><StatusBadge status={rel.status} /></div>
       </div>
 
-      <div className="space-y-1.5">
-        <Label htmlFor="rel-cardinality" className="text-xs">Cardinality</Label>
-        <Select
-          value={rel.cardinality ?? "one-to-many"}
-          onValueChange={(v) => updateRelationship(rel.id, { cardinality: v as NonNullable<Relationship["cardinality"]> })}
-        >
-          <SelectTrigger id="rel-cardinality" className="h-8 text-xs"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            {OPTIONS.map((o) => <SelectItem key={o.value} value={o.value} className="text-xs">{o.label}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      </div>
-
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <Label htmlFor="rel-required" className="text-xs">Child must have a parent</Label>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">
-            {fkInPk ? "Always on: the foreign key is part of the primary key." : `Makes ${rel.fromColumn} not nullable.`}
-          </p>
-        </div>
-        <Switch
-          id="rel-required"
-          checked={fkInPk || fk?.nullable === false}
-          disabled={fkInPk || !fk}
-          onCheckedChange={(on) => setColumnNullable(rel.fromTable, rel.fromColumn, !on)}
-        />
-      </div>
+      <EndSelect
+        id="rel-parent-end"
+        label={`At ${rel.toTable} (parent)`}
+        value={ends.parentEnd}
+        disableZero={fkInPk}
+        help={fkInPk ? "Foreign key is part of the primary key" : `Sets whether ${rel.fromColumn} can be null`}
+        onChange={(v) => updateRelationship(rel.id, { parentEnd: v })}
+      />
+      <EndSelect
+        id="rel-child-end"
+        label={`At ${rel.fromTable} (child)`}
+        value={ends.childEnd}
+        help="Not enforced by a foreign key"
+        onChange={(v) => updateRelationship(rel.id, { childEnd: v })}
+      />
 
       <Button
         variant="destructive"

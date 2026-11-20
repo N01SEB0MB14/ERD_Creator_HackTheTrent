@@ -35,6 +35,7 @@ const tableIn = z.object({
   foreignKeys: z.array(fkIn).optional(),
   uniqueConstraints: z.array(z.object({ columns: z.array(z.string()) }).passthrough()).optional(),
 }).passthrough();
+const END_KINDS = ["exactly-one", "zero-or-one", "one-or-many", "zero-or-many"] as const;
 const relIn = z.object({
   id: z.string().optional(),
   fromTable: z.string(),
@@ -43,6 +44,8 @@ const relIn = z.object({
   toColumn: z.string(),
   cardinality: z.enum(["one-to-one", "one-to-many", "many-to-many"]).optional(),
   status: z.enum(["detected", "user-added"]).optional(),
+  parentEnd: z.enum(END_KINDS).optional(),
+  childEnd: z.enum(END_KINDS).optional(),
 }).passthrough();
 const schemaIn = z.object({
   tables: z.array(tableIn).min(1, "At least one table is required"),
@@ -53,7 +56,7 @@ const schemaIn = z.object({
 const KNOWN = {
   tables: ["name", "schema", "columns", "primaryKey", "foreignKeys", "uniqueConstraints"],
   columns: ["name", "type", "nullable", "primaryKey", "unique", "references", "default"],
-  relationships: ["id", "fromTable", "fromColumn", "toTable", "toColumn", "cardinality", "status"],
+  relationships: ["id", "fromTable", "fromColumn", "toTable", "toColumn", "cardinality", "status", "parentEnd", "childEnd"],
   "foreign keys": ["column", "columns", "references"],
 } as const;
 type Kind = keyof typeof KNOWN;
@@ -178,6 +181,8 @@ export function parseSchemaJson(text: string): ParseResult {
       id,
       fromTable: r.fromTable, fromColumn: r.fromColumn, toTable: r.toTable, toColumn: r.toColumn,
       ...(r.cardinality ? { cardinality: r.cardinality } : {}),
+      ...(r.parentEnd ? { parentEnd: r.parentEnd } : {}),
+      ...(r.childEnd ? { childEnd: r.childEnd } : {}),
       status: r.status ?? "detected",
     });
   });

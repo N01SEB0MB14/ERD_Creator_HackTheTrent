@@ -11,10 +11,10 @@ export function EdgeSymbol({ x, y, dir, kind, half }: Props) {
     <g className="erd-symbol">
       {kind === "exactly-one" && <>{bar(8)}{bar(14)}</>}
       {kind === "zero-or-one" && <>{bar(8)}{circle(17)}</>}
-      {kind === "zero-or-many" && (
+      {(kind === "zero-or-many" || kind === "one-or-many") && (
         <>
           <path d={`M ${at(14)} ${y} L ${x} ${y - half} M ${at(14)} ${y} L ${x} ${y} M ${at(14)} ${y} L ${x} ${y + half}`} />
-          {circle(22)}
+          {kind === "zero-or-many" ? circle(22) : bar(22)}
         </>
       )}
     </g>

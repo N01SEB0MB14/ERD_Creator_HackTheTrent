@@ -1,6 +1,8 @@
 import dagre from "@dagrejs/dagre";
 import type { Edge, Node } from "@xyflow/react";
-import type { Relationship, SchemaState, Table } from "@/types/schema";
+import type { EndKind, Relationship, SchemaState, Table } from "@/types/schema";
+
+export type { EndKind };
 
 export const NODE_WIDTH = 224;
 export const HEADER_HEIGHT = 48;
@@ -11,7 +13,6 @@ export const handleId = (table: string, column: string) => `${table}.${column}`;
 
 export type TableNodeType = Node<Table, "tableNode">;
 
-export type EndKind = "exactly-one" | "zero-or-one" | "zero-or-many";
 export type ErEdgeData = {
   parentEnd: EndKind;
   childEnd: EndKind;
@@ -31,8 +32,8 @@ export type ErEdgeType = Edge<ErEdgeData, "erEdge">;
 export function relationshipEnds(rel: Relationship, schema: SchemaState) {
   const fk = schema.tables.find((t) => t.name === rel.fromTable)?.columns.find((c) => c.name === rel.fromColumn);
   const card = rel.cardinality ?? "one-to-many";
-  const childEnd: EndKind = card === "one-to-one" ? "zero-or-one" : "zero-or-many";
-  const parentEnd: EndKind = card === "many-to-many" ? "zero-or-many" : fk?.nullable ? "zero-or-one" : "exactly-one";
+  const childEnd: EndKind = rel.childEnd ?? (card === "one-to-one" ? "zero-or-one" : "zero-or-many");
+  const parentEnd: EndKind = rel.parentEnd ?? (card === "many-to-many" ? "zero-or-many" : fk?.nullable ? "zero-or-one" : "exactly-one");
   return { parentEnd, childEnd, identifying: fk?.primaryKey === true };
 }
 
@@ -41,6 +42,13 @@ const LABELS: Record<NonNullable<Relationship["cardinality"]>, string> = {
   "one-to-many": "1:N",
   "many-to-many": "N:N",
 };
+/** "1" or "N": the maximum of an end. */
+export const endMax = (k: EndKind) => (k === "exactly-one" || k === "zero-or-one" ? "1" : "N");
+/** Edge label derived from the two ends: parentMax:childMax. */
+export const endsLabel = (parentEnd: EndKind, childEnd: EndKind) => `${endMax(parentEnd)}:${endMax(childEnd)}`;
+/** True when the end requires at least one. */
+export const endMinIsOne = (k: EndKind) => k === "exactly-one" || k === "one-or-many";
+
 export const cardinalityLabel = (c: Relationship["cardinality"]) => (c ? LABELS[c] : undefined);
 
 /** Vertical offsets for `count` edges sharing a handle, plus the symbol half-height. */
@@ -93,7 +101,9 @@ export function buildEdges(schema: SchemaState, positions: Positions): ErEdgeTyp
   const heights = new Map(schema.tables.map((t) => [t.name, nodeHeight(t)]));
   const centerY = (id: string) => (positions.get(id)?.y ?? 0) + (heights.get(id) ?? 0) / 2;
 
-  const edges: ErEdgeType[] = validRelationships(schema).map((r) => ({
+  const edges: ErEdgeType[] = validRelationships(schema).map((r) => {
+    const ends = relationshipEnds(r, schema);
+    return {
     id: r.id,
     type: "erEdge",
     source: r.fromTable,
@@ -101,12 +111,13 @@ export function buildEdges(schema: SchemaState, positions: Positions): ErEdgeTyp
     sourceHandle: handleId(r.fromTable, r.fromColumn),
     targetHandle: handleId(r.toTable, r.toColumn),
     data: {
-      ...relationshipEnds(r, schema),
+      ...ends,
       status: r.status,
       sourceOffset: 0, targetOffset: 0, sourceHalf: 7, targetHalf: 7,
-      ...(r.cardinality ? { label: LABELS[r.cardinality] } : {}),
+      label: endsLabel(ends.parentEnd, ends.childEnd),
     },
-  }));
+  };
+  });
 
   // Fan out edges that share a handle so their end symbols don't overlap.
   const fan = (end: "source" | "target") => {

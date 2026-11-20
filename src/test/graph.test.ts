@@ -87,8 +87,8 @@ describe("edge labels", () => {
   it("one-to-one gives 1:1", () => {
     expect(label({ cardinality: "one-to-one" })).toBe("1:1");
   });
-  it("no cardinality gives no label", () => {
+  it("no cardinality falls back to the derived ends (1:N)", () => {
     const { cardinality: _c, ...noCard } = rel("r1");
-    expect(buildGraph({ ...sampleSchema, relationships: [noCard] }).edges[0]?.data?.label).toBeUndefined();
+    expect(buildGraph({ ...sampleSchema, relationships: [noCard] }).edges[0]?.data?.label).toBe("1:N");
   });
 });

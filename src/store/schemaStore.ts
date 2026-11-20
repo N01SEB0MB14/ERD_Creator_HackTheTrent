@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { sampleSchema } from "@/data/sampleSchema";
+import { endMinIsOne } from "@/lib/graph";
 import type { Relationship, SchemaState } from "@/types/schema";
 
 export type NewRelationship = Pick<Relationship, "fromTable" | "fromColumn" | "toTable" | "toColumn">;
@@ -17,7 +18,7 @@ export type SchemaStore = {
   resetToSample: () => void;
   addRelationship: (rel: NewRelationship) => string | null;
   removeRelationship: (id: string) => void;
-  updateRelationship: (id: string, patch: Pick<Relationship, "cardinality">) => void;
+  updateRelationship: (id: string, patch: Partial<Pick<Relationship, "cardinality" | "parentEnd" | "childEnd">>) => void;
   setColumnNullable: (table: string, column: string, nullable: boolean) => void;
 };
 
@@ -63,17 +64,32 @@ export const useSchemaStore = create<SchemaStore>((set, get) => ({
       selectedRelationshipId: null,
     })),
 
-  updateRelationship: (id, { cardinality }) =>
+  updateRelationship: (id, patch) => {
+    const rel = get().schema.relationships.find((r) => r.id === id);
+    if (!rel) return;
     set((s) => ({
       schema: {
         ...s.schema,
         relationships: s.schema.relationships.map((r) => {
           if (r.id !== id) return r;
-          const { cardinality: _old, ...rest } = r;
-          return cardinality ? { ...rest, cardinality } : rest;
+          let next: Relationship = { ...r };
+          if ("cardinality" in patch) {
+            const { cardinality: _old, ...rest } = next;
+            next = patch.cardinality ? { ...rest, cardinality: patch.cardinality } : rest;
+          }
+          if (patch.parentEnd) next.parentEnd = patch.parentEnd;
+          if (patch.childEnd) next.childEnd = patch.childEnd;
+          return next; // status is never changed by an edit
         }),
       },
-    })),
+    }));
+    // Keep the FK column in sync with the parent end's minimum (a PK column always stays not null).
+    if (patch.parentEnd) {
+      const fk = get().schema.tables.find((t) => t.name === rel.fromTable)?.columns.find((c) => c.name === rel.fromColumn);
+      const nullable = !endMinIsOne(patch.parentEnd) && fk?.primaryKey !== true;
+      get().setColumnNullable(rel.fromTable, rel.fromColumn, nullable);
+    }
+  },
 
   setColumnNullable: (table, column, nullable) =>
     set((s) => ({
