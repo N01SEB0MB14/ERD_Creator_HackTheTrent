@@ -28,3 +28,7 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Architecture
+- `src/store/schemaStore.ts` (Zustand) is the single source of truth for schema state; components read only via `useSchemaStore`, never the raw JSON or sample data — matches the DFD's D1 store.
+- SchemaMap UI lives in `src/components/schemamap/`, one small component per file; `DiagramPanel` stays isolated so it can become the React Flow canvas.
