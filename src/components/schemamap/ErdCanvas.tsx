@@ -1,6 +1,6 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import {
-  applyNodeChanges, Background, BackgroundVariant, Controls, ReactFlow, useEdgesState, useNodesState, type EdgeTypes, type NodeChange, type NodeTypes,
+  applyNodeChanges, Background, ReactFlowProvider, useReactFlow, BackgroundVariant, Controls, ReactFlow, useEdgesState, useNodesState, type EdgeTypes, type NodeChange, type NodeTypes,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { buildGraph, type TableNodeType } from "@/lib/graph";
@@ -12,6 +12,15 @@ const nodeTypes: NodeTypes = { tableNode: TableNode };
 const edgeTypes: EdgeTypes = { erEdge: ErEdge };
 
 export default function ErdCanvas() {
+  return (
+    <ReactFlowProvider>
+      <Canvas />
+    </ReactFlowProvider>
+  );
+}
+
+function Canvas() {
+  const { fitView } = useReactFlow();
   const schema = useSchemaStore((s) => s.schema);
   const selectedTable = useSchemaStore((s) => s.selectedTable);
   const selectTable = useSchemaStore((s) => s.selectTable);
@@ -19,7 +28,14 @@ export default function ErdCanvas() {
   const graph = useMemo(() => buildGraph(schema), [schema]);
   const [nodes, setNodes] = useNodesState(graph.nodes);
   const [edges, setEdges] = useEdgesState(graph.edges);
-  useEffect(() => { setNodes(graph.nodes); setEdges(graph.edges); }, [graph, setNodes, setEdges]);
+  const firstGraph = useRef(graph);
+  useEffect(() => {
+    setNodes(graph.nodes);
+    setEdges(graph.edges);
+    if (graph === firstGraph.current) return; // initial mount uses the fitView prop
+    const id = requestAnimationFrame(() => requestAnimationFrame(() => void fitView({ padding: 0.2, duration: 300 })));
+    return () => cancelAnimationFrame(id);
+  }, [graph, setNodes, setEdges, fitView]);
 
   // Selection is derived from the store; positions are untouched.
   const viewNodes = useMemo(

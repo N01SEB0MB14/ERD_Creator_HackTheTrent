@@ -8,6 +8,7 @@ export type SchemaStore = {
   selectedTable: string | null;
   setSchema: (schema: SchemaState) => void;
   selectTable: (name: string | null) => void;
+  resetToSample: () => void;
 };
 
 export const useSchemaStore = create<SchemaStore>((set) => ({
@@ -15,4 +16,5 @@ export const useSchemaStore = create<SchemaStore>((set) => ({
   selectedTable: null,
   setSchema: (schema) => set({ schema, selectedTable: null }),
   selectTable: (name) => set({ selectedTable: name }),
+  resetToSample: () => set({ schema: sampleSchema, selectedTable: null }),
 }));
