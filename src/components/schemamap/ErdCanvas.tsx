@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   applyNodeChanges, Background, BackgroundVariant, Controls, ReactFlow, ReactFlowProvider, useReactFlow,
-  type Connection, type Edge, type EdgeTypes, type NodeChange, type NodeTypes,
+  type Connection, type Edge, type FinalConnectionState, type EdgeTypes, type NodeChange, type NodeTypes,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { buildEdges, layoutNodes, positionsOf, syncNodes, type TableNodeType } from "@/lib/graph";
 import { isDuplicateRelationship, useSchemaStore, type NewRelationship } from "@/store/schemaStore";
+import { isCanvasKeyTarget } from "@/lib/deleteKey";
 import { ErEdge } from "./ErEdge";
 import { TableNode } from "./TableNode";
 
@@ -33,9 +34,6 @@ function toRelationship(c: Connection | Edge): NewRelationship | null {
   return { fromTable: c.source, fromColumn, toTable: c.target, toColumn };
 }
 
-const isTextField = (el: EventTarget | null) =>
-  el instanceof HTMLElement && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
-
 function Canvas() {
   const { fitView } = useReactFlow();
   const schema = useSchemaStore((s) => s.schema);
@@ -43,19 +41,19 @@ function Canvas() {
   const selectedRel = useSchemaStore((s) => s.selectedRelationshipId);
   const { selectTable, selectRelationship, addRelationship, removeRelationship } = useSchemaStore.getState();
 
-  // Node positions are canvas UI state. dagre + fitView run only when the set of tables changes.
+  // Node positions are canvas UI state. dagre + fitView run on first mount and whenever layoutVersion changes.
+  const layoutVersion = useSchemaStore((s) => s.layoutVersion);
   const [nodes, setNodes] = useState<TableNodeType[]>(() => layoutNodes(schema));
-  const prevSchema = useRef(schema);
+  const prev = useRef({ schema, layoutVersion });
   useEffect(() => {
-    if (prevSchema.current === schema) return;
-    const { nodes: next, relayout } = syncNodes(nodes, prevSchema.current, schema);
-    prevSchema.current = schema;
-    setNodes(next);
-    if (!relayout) return;
+    const p = prev.current;
+    if (p.schema === schema && p.layoutVersion === layoutVersion) return;
+    prev.current = { schema, layoutVersion };
+    if (p.layoutVersion === layoutVersion) { setNodes((ns) => syncNodes(ns, schema)); return; }
+    setNodes(layoutNodes(schema));
     const id = requestAnimationFrame(() => requestAnimationFrame(() => void fitView({ padding: 0.2, duration: 300 })));
     return () => cancelAnimationFrame(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [schema, fitView]);
+  }, [schema, layoutVersion, fitView]);
 
   const edges = useMemo(() => buildEdges(schema, positionsOf(nodes)), [schema, nodes]);
 
@@ -76,11 +74,7 @@ function Canvas() {
   const isValidConnection = useCallback((c: Connection | Edge) => {
     const rel = toRelationship(c);
     if (!rel) return false;
-    if (isDuplicateRelationship(useSchemaStore.getState().schema, rel)) {
-      toast.error("That relationship already exists", { id: "dup-connection" });
-      return false;
-    }
-    return true;
+    return !isDuplicateRelationship(useSchemaStore.getState().schema, rel);
   }, []);
 
   const onConnect = useCallback((c: Connection) => {
@@ -98,12 +92,12 @@ function Canvas() {
     if (notes.length) toast.warning(`Relationship added, but ${notes.join(" and ")}`);
   }, [addRelationship]);
 
-  // Delete / Backspace removes the selected edge when focus is not in a text field.
+  // Delete / Backspace removes the selected edge only from the page body or inside the canvas.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Delete" && e.key !== "Backspace") return;
       const id = useSchemaStore.getState().selectedRelationshipId;
-      if (!id || isTextField(e.target)) return;
+      if (!id || !isCanvasKeyTarget(e.target)) return;
       e.preventDefault();
       removeRelationship(id);
       toast("Relationship removed");
@@ -113,6 +107,17 @@ function Canvas() {
   }, [removeRelationship]);
 
   const [connecting, setConnecting] = useState(false);
+
+  // Duplicate feedback on drop (not hover). Dropping on empty canvas shows nothing.
+  const onConnectEnd = useCallback((_: MouseEvent | TouchEvent, state: FinalConnectionState) => {
+    setConnecting(false);
+    if (!state.toHandle || state.isValid || !state.fromNode || !state.toNode) return;
+    const rel = toRelationship({
+      source: state.fromNode.id, sourceHandle: state.fromHandle?.id ?? null,
+      target: state.toNode.id, targetHandle: state.toHandle.id ?? null,
+    });
+    if (rel && isDuplicateRelationship(useSchemaStore.getState().schema, rel)) toast.error("That relationship already exists");
+  }, []);
 
   return (
     <ReactFlow
@@ -129,7 +134,7 @@ function Canvas() {
       onPaneClick={() => selectTable(null)}
       onConnect={onConnect}
       onConnectStart={() => setConnecting(true)}
-      onConnectEnd={() => setConnecting(false)}
+      onConnectEnd={onConnectEnd}
       isValidConnection={isValidConnection}
       nodesConnectable
       deleteKeyCode={null}

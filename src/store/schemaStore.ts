@@ -9,6 +9,8 @@ export type SchemaStore = {
   schema: SchemaState;
   selectedTable: string | null;
   selectedRelationshipId: string | null;
+  /** Bumped by explicit loads (setSchema, resetToSample); the canvas re-layouts when it changes. */
+  layoutVersion: number;
   setSchema: (schema: SchemaState) => void;
   selectTable: (name: string | null) => void;
   selectRelationship: (id: string | null) => void;
@@ -39,10 +41,11 @@ const cleared = { selectedTable: null, selectedRelationshipId: null };
 export const useSchemaStore = create<SchemaStore>((set, get) => ({
   schema: sampleSchema,
   ...cleared,
-  setSchema: (schema) => set({ schema, ...cleared }),
+  layoutVersion: 0,
+  setSchema: (schema) => set((s) => ({ schema, ...cleared, layoutVersion: s.layoutVersion + 1 })),
   selectTable: (name) => set({ selectedTable: name, selectedRelationshipId: null }),
   selectRelationship: (id) => set({ selectedRelationshipId: id, selectedTable: null }),
-  resetToSample: () => set({ schema: sampleSchema, ...cleared }),
+  resetToSample: () => set((s) => ({ schema: sampleSchema, ...cleared, layoutVersion: s.layoutVersion + 1 })),
 
   addRelationship: (rel) => {
     const { schema } = get();

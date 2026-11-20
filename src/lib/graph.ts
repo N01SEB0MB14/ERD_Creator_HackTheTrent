@@ -133,21 +133,10 @@ export function buildEdges(schema: SchemaState, positions: Positions): ErEdgeTyp
 
 export const positionsOf = (nodes: TableNodeType[]): Positions => new Map(nodes.map((n) => [n.id, n.position]));
 
-/** Same set of table names (order-insensitive)? */
-export const sameTableSet = (a: SchemaState, b: SchemaState) => {
-  if (a.tables.length !== b.tables.length) return false;
-  const names = new Set(a.tables.map((t) => t.name));
-  return b.tables.every((t) => names.has(t.name));
-};
-
-/**
- * Reconciles canvas nodes with a new schema. Relayouts only when the set of tables changed;
- * otherwise keeps every node's current position and refreshes its table data.
- */
-export function syncNodes(prev: TableNodeType[], prevSchema: SchemaState, next: SchemaState) {
-  if (!sameTableSet(prevSchema, next)) return { nodes: layoutNodes(next), relayout: true };
+/** Refreshes canvas nodes with new table data, keeping every node's current position. */
+export function syncNodes(prev: TableNodeType[], next: SchemaState): TableNodeType[] {
   const byName = new Map(next.tables.map((t) => [t.name, t]));
-  return { nodes: prev.map((n) => ({ ...n, data: byName.get(n.id) ?? n.data })), relayout: false };
+  return prev.map((n) => ({ ...n, data: byName.get(n.id) ?? n.data }));
 }
 
 export function buildGraph(schema: SchemaState): { nodes: TableNodeType[]; edges: ErEdgeType[] } {

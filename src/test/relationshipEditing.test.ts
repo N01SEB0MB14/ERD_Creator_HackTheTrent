@@ -63,14 +63,7 @@ describe("relationship editing", () => {
     const before = st().schema;
     const nodes = layoutNodes(before).map((n, i) => ({ ...n, position: { x: i * 7, y: i * 11 } }));
     st().addRelationship(newRel);
-    const { nodes: after, relayout } = syncNodes(nodes, before, st().schema);
-    expect(relayout).toBe(false);
+    const after = syncNodes(nodes, st().schema);
     expect(after.map((n) => n.position)).toEqual(nodes.map((n) => n.position));
-  });
-
-  it("relayouts when the set of tables changes", () => {
-    const before = st().schema;
-    const next = { ...before, tables: before.tables.slice(0, 2), relationships: [] };
-    expect(syncNodes(layoutNodes(before), before, next).relayout).toBe(true);
   });
 });
