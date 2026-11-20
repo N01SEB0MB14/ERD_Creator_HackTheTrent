@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, Redo2, Undo2, Upload } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { downloadSchemaJson } from "@/lib/exportSchema";
 import { MAX_BYTES } from "@/lib/parseSchema";
 import { useImportStore } from "@/store/importStore";
 import { useSchemaStore } from "@/store/schemaStore";
@@ -26,6 +28,12 @@ export function Toolbar() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const onExport = () => {
+    const { tables, relationships } = useSchemaStore.getState().schema;
+    downloadSchemaJson(useSchemaStore.getState().schema);
+    toast.success(`Exported ${tables.length} tables and ${relationships.length} relationships`);
+  };
+
   const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const input = e.currentTarget;
     const file = input.files?.[0];
@@ -50,7 +58,7 @@ export function Toolbar() {
       <div className="flex items-center gap-2">
         <input ref={fileRef} type="file" accept=".json,application/json" className="hidden" onChange={(e) => void onFile(e)} aria-label="Import JSON file" />
         <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()}><Upload /> Import</Button>
-        <Button variant="outline" size="sm" disabled><Download /> Export</Button>
+        <Button variant="outline" size="sm" onClick={onExport} title="Download the edited schema as JSON"><Download /> Export</Button>
         <Button variant="ghost" size="sm" disabled={!canUndo} onClick={undo} title={`Undo (${mod}+Z)`}><Undo2 /> Undo</Button>
         <Button variant="ghost" size="sm" disabled={!canRedo} onClick={redo} title={`Redo (${mod}+Shift+Z)`}><Redo2 /> Redo</Button>
       </div>
