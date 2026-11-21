@@ -18,10 +18,9 @@ const theme = EditorView.theme({
 export default function JsonEditor({ value, onChange, onSubmit }: Props) {
   const extensions = useMemo(
     () => [
-      json(),
-      theme,
-      EditorView.lineWrapping,
-      EditorView.contentAttributes.of({ "aria-label": "Schema JSON" }),
+       json(),
+       theme,
+       EditorView.contentAttributes.of({ "aria-label": "Schema JSON" }),
       Prec.highest(keymap.of([{ key: "Mod-Enter", run: () => { onSubmit(); return true; } }])),
     ],
     [onSubmit],
