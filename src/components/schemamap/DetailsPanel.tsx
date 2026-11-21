@@ -15,7 +15,7 @@ export function DetailsPanel() {
   const fks = foreignKeySet(relationships);
 
   return (
-    <aside className="w-[300px] shrink-0 overflow-auto border-l border-border bg-card p-4">
+    <aside className="h-full w-full overflow-auto border-border bg-card p-4">
       {rel ? (
         <RelationshipEditor rel={rel} />
       ) : !table ? (

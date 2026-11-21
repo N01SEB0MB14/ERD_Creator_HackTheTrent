@@ -18,7 +18,7 @@ export function InputPanel() {
   useEffect(() => setMounted(true), []);
 
   return (
-    <aside className="flex w-[280px] shrink-0 flex-col gap-3 overflow-y-auto border-r border-border bg-card p-4">
+    <aside className="flex h-full w-full flex-col gap-3 overflow-y-auto bg-card p-4">
       <h2 className="text-sm font-semibold">Schema input</h2>
       <div className="min-h-[220px] flex-1 overflow-hidden rounded-md border border-input focus-within:ring-1 focus-within:ring-ring">
         {mounted ? (

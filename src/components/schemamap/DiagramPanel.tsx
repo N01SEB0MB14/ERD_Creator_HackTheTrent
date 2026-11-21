@@ -7,7 +7,7 @@ const ErdCanvas = lazy(() => import("./ErdCanvas"));
 export function DiagramPanel() {
   const fallback = <div className="h-full w-full bg-background" />;
   return (
-    <main className="relative min-w-0 flex-1 bg-background">
+    <main className="relative h-full min-w-0 flex-1 bg-background">
       <ClientOnly fallback={fallback}>
         <Suspense fallback={fallback}>
           <ErdCanvas />
